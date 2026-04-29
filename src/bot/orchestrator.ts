@@ -80,7 +80,12 @@ export function createOrchestrator(opts: OrchestratorOptions): Orchestrator {
           "posted reply"
         );
       } finally {
-        await session.disconnect?.();
+        // Wrap so a disconnect failure can't mask an underlying LLM error.
+        try {
+          await session.disconnect?.();
+        } catch (err) {
+          log.warn({ err, projectId, issueIid }, "session disconnect failed");
+        }
       }
     },
   };
@@ -100,8 +105,12 @@ async function buildCommentPromptFromEvent(
         .slice(0, 20)
         .reverse()
         .map((n) => `${n.author?.username ?? "?"}: ${n.body ?? ""}`);
-    } catch {
-      // best-effort context only
+    } catch (err) {
+      // best-effort context only — degraded reply is still usable
+      log.debug(
+        { err, projectId: event.project.id, issueIid },
+        "listIssueNotes failed; replying without thread context"
+      );
     }
   }
   return buildCommentPrompt({
