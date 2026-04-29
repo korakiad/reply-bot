@@ -25,9 +25,9 @@ export interface WikiIndex {
 }
 
 type Extractor = (
-  text: string,
+  text: string | string[],
   opts: { pooling: "mean"; normalize: boolean }
-) => Promise<{ data: Float32Array }>;
+) => Promise<{ data: Float32Array; dims: number[] }>;
 
 let extractorPromise: Promise<Extractor> | null = null;
 function getExtractor(): Promise<Extractor> {
@@ -40,11 +40,26 @@ function getExtractor(): Promise<Extractor> {
   return extractorPromise;
 }
 
-async function embed(text: string, extractor: Extractor): Promise<Float32Array> {
+async function embedOne(text: string, extractor: Extractor): Promise<Float32Array> {
   const out = await extractor(text, { pooling: "mean", normalize: true });
   // Copy because the underlying buffer can be reused across calls in some
   // transformers.js versions.
   return new Float32Array(out.data);
+}
+
+async function embedMany(
+  texts: string[],
+  extractor: Extractor
+): Promise<Float32Array[]> {
+  if (texts.length === 0) return [];
+  const out = await extractor(texts, { pooling: "mean", normalize: true });
+  const dim = out.dims[1] ?? out.data.length / texts.length;
+  const result: Float32Array[] = [];
+  for (let i = 0; i < texts.length; i++) {
+    // Copy out the slice — see embedOne note about buffer reuse.
+    result.push(new Float32Array(out.data.subarray(i * dim, (i + 1) * dim)));
+  }
+  return result;
 }
 
 function cosine(a: Float32Array, b: Float32Array): number {
@@ -78,17 +93,14 @@ function buildExcerpt(body: string, query: string): string {
 
 export async function createWikiIndex(notes: Note[]): Promise<WikiIndex> {
   const extractor = await getExtractor();
-  const vectors: Array<{ note: Note; vec: Float32Array }> = [];
-  for (const note of notes) {
-    const text = `${note.title}\n\n${note.body}`;
-    const vec = await embed(text, extractor);
-    vectors.push({ note, vec });
-  }
+  const texts = notes.map((n) => `${n.title}\n\n${n.body}`);
+  const vecs = await embedMany(texts, extractor);
+  const vectors = notes.map((note, i) => ({ note, vec: vecs[i]! }));
 
   return {
     async search(query, topK) {
       if (vectors.length === 0) return [];
-      const qVec = await embed(query, extractor);
+      const qVec = await embedOne(query, extractor);
       const scored = vectors
         .map((v) => ({ note: v.note, sim: cosine(qVec, v.vec) }))
         .filter((s) => s.sim >= MIN_SIMILARITY)
