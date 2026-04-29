@@ -8,7 +8,12 @@ See `docs/plans/2026-04-29-gitlab-reply-bot-design.md` for the full design.
 ## Prerequisites
 
 - Bun ≥ 1.1
-- GitHub Copilot CLI installed and authenticated (`copilot --version` works)
+- GitHub Copilot CLI installed and authenticated. Verify with
+  `copilot --version`; if you've never logged in, run `copilot auth login`
+  (or follow https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli).
+  The bot creates a fresh Copilot session per webhook event and will fail
+  silently in logs if the CLI isn't authenticated — check this first if
+  replies aren't appearing.
 - A self-hosted GitLab instance reachable from the bot host
 
 ## Setup
@@ -20,7 +25,10 @@ See `docs/plans/2026-04-29-gitlab-reply-bot-design.md` for the full design.
    - URL: `http://<bot-host>:3000/gitlab/webhook`
    - Secret token: pick a long random string (use it as `GITLAB_WEBHOOK_SECRET`)
    - Triggers: **Issues events** and **Comments**
-5. Copy `.env.example` to `.env` and fill in real values.
+5. Copy `.env.example` to `.env` and fill in real values. Required:
+   `GITLAB_BASE_URL`, `GITLAB_TOKEN`, `GITLAB_BOT_USERNAME`,
+   `GITLAB_WEBHOOK_SECRET` (≥16 chars), `VAULT_PATH`. Everything else
+   has a sensible default — see `.env.example`.
 6. Point `VAULT_PATH` at your Obsidian vault directory.
 
 ## Run
@@ -34,6 +42,11 @@ bun run start    # one-shot
 
 ## First-launch checklist
 
+- **Expect 3–5 seconds of silence on the very first boot** while the
+  ~22 MB embedding model downloads from the HuggingFace CDN and ONNX
+  initializes. The model is then cached on disk so subsequent boots
+  are fast. If you see no `vault loaded` log line within ~30s, check
+  `VAULT_PATH` and your network connection.
 - Keep `BOT_DRY_RUN=true` for the first 24 hours. The bot will log what it
   *would* post but won't actually post.
 - Open a few test issues on a dev project. Check the logs to confirm:
