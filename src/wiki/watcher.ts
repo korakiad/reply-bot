@@ -10,7 +10,7 @@ export interface VaultManager {
 
 export async function startVaultWatcher(rootDir: string): Promise<VaultManager> {
   let notes = await loadVault(rootDir);
-  let index = createWikiIndex(notes);
+  let index = await createWikiIndex(notes);
   log.info({ vaultPath: rootDir, count: notes.length }, "vault loaded");
 
   let rebuildTimer: NodeJS.Timeout | null = null;
@@ -19,7 +19,7 @@ export async function startVaultWatcher(rootDir: string): Promise<VaultManager> 
     rebuildTimer = setTimeout(async () => {
       try {
         notes = await loadVault(rootDir);
-        index = createWikiIndex(notes);
+        index = await createWikiIndex(notes);
         log.info({ count: notes.length }, "vault index rebuilt");
       } catch (err) {
         log.error({ err }, "vault rebuild failed");
