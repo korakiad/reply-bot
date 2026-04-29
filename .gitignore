@@ -7,3 +7,5 @@ data/
 dist/
 .DS_Store
 *.log
+# Cloned reference SDKs / docs — local-only.
+.refs/

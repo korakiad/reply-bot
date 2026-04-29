@@ -56,7 +56,13 @@ export function createOrchestrator(opts: OrchestratorOptions): Orchestrator {
         model: opts.model,
         tools: [buildSearchWikiTool(opts.getIndex)],
         onPermissionRequest: approveAll,
-        systemMessage: { append: buildSystemPrompt({ botUsername: opts.botUsername }) },
+        // SystemMessageAppendConfig: { mode?: "append", content?: string }
+        // mode defaults to "append". Verified against @github/copilot-sdk v0.1.32
+        // (see .refs/copilot-sdk/nodejs/src/types.ts:194-201).
+        systemMessage: {
+          mode: "append",
+          content: buildSystemPrompt({ botUsername: opts.botUsername }),
+        },
       } as never);
 
       try {
