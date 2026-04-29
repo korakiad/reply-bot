@@ -1,0 +1,26 @@
+{
+  "name": "reply-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/server.ts",
+    "start": "bun run src/server.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@github/copilot-sdk": "^0.1.8",
+    "chokidar": "^4.0.1",
+    "elysia": "^1.1.25",
+    "flexsearch": "^0.7.43",
+    "gray-matter": "^4.0.3",
+    "pino": "^9.5.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/flexsearch": "^0.7.6",
+    "typescript": "^5.6.0"
+  }
+}
