@@ -42,11 +42,9 @@ bun run start    # one-shot
 
 ## First-launch checklist
 
-- **Expect 3–5 seconds of silence on the very first boot** while the
-  ~22 MB embedding model downloads from the HuggingFace CDN and ONNX
-  initializes. The model is then cached on disk so subsequent boots
-  are fast. If you see no `vault loaded` log line within ~30s, check
-  `VAULT_PATH` and your network connection.
+- The bot loads the vault into memory at startup. If you see no
+  `vault loaded` log line within ~30s, check `VAULT_PATH` and your
+  filesystem permissions.
 - Keep `BOT_DRY_RUN=true` for the first 24 hours. The bot will log what it
   *would* post but won't actually post.
 - Open a few test issues on a dev project. Check the logs to confirm:
@@ -68,10 +66,22 @@ the process refuses to start if anything is missing or malformed.
 
 ## Knowledge-base search
 
-The `search_wiki` tool exposed to the LLM uses local sentence-transformer
-embeddings (`Xenova/all-MiniLM-L6-v2` via `@huggingface/transformers`).
-First startup downloads the ~22 MB ONNX model; it's cached on disk for
-subsequent runs.
+The bot exposes two tools to the LLM:
+
+- `list_wiki_index()` — returns a markdown catalog of every note in the
+  vault (path + title + one-line summary).
+- `read_wiki_note(path)` — returns the full body of one note.
+
+The LLM browses the catalog first, then reads only the notes relevant to
+the question. This is the "browse-then-read" pattern from
+https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f — at
+this scale (≲200 notes), no embedding/BM25 layer is needed; the LLM
+itself does the matching from the catalog.
+
+If you maintain a hand-curated `index.md` at the vault root, the bot
+serves that file's contents as the catalog instead of auto-generating
+one. Otherwise the catalog is built automatically from each note's
+frontmatter (`title`, `description`, `tags[0]`) and body fallbacks.
 
 The bot only consults the wiki when the LLM judges the question
 domain-specific. General programming questions are answered from the
