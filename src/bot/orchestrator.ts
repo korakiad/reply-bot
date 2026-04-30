@@ -3,7 +3,8 @@ import type { CopilotClient } from "@github/copilot-sdk";
 import type { GitlabClient } from "../gitlab/client.ts";
 import type { GitlabWebhook, NoteWebhook } from "../gitlab/types.ts";
 import type { WikiIndex } from "../wiki/index.ts";
-import { buildSearchWikiTool } from "./tools/searchWiki.ts";
+import { buildListWikiIndexTool } from "./tools/listWikiIndex.ts";
+import { buildReadWikiNoteTool } from "./tools/readWikiNote.ts";
 import {
   buildSystemPrompt,
   buildIssuePrompt,
@@ -54,7 +55,10 @@ export function createOrchestrator(opts: OrchestratorOptions): Orchestrator {
 
       const session = await opts.copilot.createSession({
         model: opts.model,
-        tools: [buildSearchWikiTool(opts.getIndex)],
+        tools: [
+          buildListWikiIndexTool(opts.getIndex),
+          buildReadWikiNoteTool(opts.getIndex),
+        ],
         onPermissionRequest: approveAll,
         // SystemMessageAppendConfig: { mode?: "append", content?: string }
         // mode defaults to "append". Verified against @github/copilot-sdk v0.1.32

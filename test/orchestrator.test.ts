@@ -17,7 +17,10 @@ function fakeCopilot() {
 }
 
 function fakeIndex(): WikiIndex {
-  return { search: async () => [] };
+  return {
+    listIndex: () => "",
+    readNote: () => null,
+  };
 }
 
 describe("orchestrator", () => {
