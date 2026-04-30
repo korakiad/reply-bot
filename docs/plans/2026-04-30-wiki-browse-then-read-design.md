@@ -253,16 +253,12 @@ Design constraints this iteration must respect so the sub-agent workstream is un
 
 In a sub-agent world, **one WikiIndex instance is shared by N concurrent LLM contexts** (parent + each sub-agent), all calling `listIndex()` / `readNote(path)` independently. JavaScript is single-threaded but tool handlers are `async`, so two calls can interleave at every `await`. The following rules ensure correctness without locks.
 
-**Rule 1 — Snapshot is immutable.** Every field on a `WikiIndex` instance is `readonly`; collections are `ReadonlyMap` / `readonly T[]`. No method mutates the instance after construction.
+**Rule 1 — Snapshot is immutable.** No method mutates the instance after construction. The implementation keeps the catalog string and bodies `Map` as closure-private constants (not exposed as `readonly` fields on the interface), because `Object.freeze` does not deep-freeze a `Map`: a public `bodies: ReadonlyMap` would be a TS-only fiction the runtime could not enforce. Closing them over inside the constructor and exposing only the two methods makes immutability a runtime guarantee.
 
 ```typescript
 export interface WikiIndex {
-  readonly notes: readonly Note[];
-  readonly catalog: string;                          // pre-rendered at construction
-  readonly bodies: ReadonlyMap<string, string>;
-
-  listIndex(): string;                               // returns this.catalog
-  readNote(path: string): string | null;             // this.bodies.get(path) ?? null
+  listIndex(): string;                               // returns the captured catalog
+  readNote(path: string): string | null;             // captured bodies.get(path) ?? null
 }
 ```
 
