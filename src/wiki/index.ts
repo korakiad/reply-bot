@@ -1,117 +1,109 @@
-// Semantic search over the vault using local sentence-transformer embeddings.
-// We use the Xenova/all-MiniLM-L6-v2 ONNX model via @huggingface/transformers —
-// runs in-process under Bun, no API key, ~22MB one-time download cached on disk.
-//
-// Embeddings are L2-normalized, so cosine similarity is just a dot product.
-// MIN_SIMILARITY filters out semantically-unrelated notes so the LLM doesn't
-// see noise when its query is actually a general programming question.
+// Browse-then-read wiki layer. Snapshot-immutable: every public method is a
+// pure function over the snapshot built at construction time. Safe to share
+// across concurrent callers (parent agent + sub-agents). See
+// docs/plans/2026-04-30-wiki-browse-then-read-design.md §12.1.
 
-import { pipeline } from "@huggingface/transformers";
 import type { Note } from "./loader.ts";
 
-const EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
-const MIN_SIMILARITY = 0.3;
-const EXCERPT_CHARS = 320;
-
-export interface WikiHit {
-  relativePath: string;
-  title: string;
-  excerpt: string;
-  similarity: number;
-}
+const SUMMARY_MAX_CHARS = 80;
+const HAND_CURATED_INDEX = "index.md";
 
 export interface WikiIndex {
-  search(query: string, topK: number): Promise<WikiHit[]>;
+  readonly notes: readonly Note[];
+  readonly catalog: string;
+  readonly bodies: ReadonlyMap<string, string>;
+  listIndex(): string;
+  readNote(path: string): string | null;
 }
 
-type Extractor = (
-  text: string | string[],
-  opts: { pooling: "mean"; normalize: boolean }
-) => Promise<{ data: Float32Array; dims: number[] }>;
+export function createWikiIndex(notes: readonly Note[]): WikiIndex {
+  const bodies = new Map<string, string>();
+  for (const n of notes) bodies.set(n.relativePath, n.body);
+  const override = notes.find((n) => n.relativePath === HAND_CURATED_INDEX);
+  const catalog = override ? override.body : renderCatalog(notes);
+  const frozenNotes = Object.freeze([...notes]);
+  return Object.freeze({
+    notes: frozenNotes,
+    catalog,
+    bodies,
+    listIndex: () => catalog,
+    readNote: (path: string) => bodies.get(path) ?? null,
+  });
+}
 
-let extractorPromise: Promise<Extractor> | null = null;
-function getExtractor(): Promise<Extractor> {
-  if (!extractorPromise) {
-    extractorPromise = pipeline(
-      "feature-extraction",
-      EMBEDDING_MODEL
-    ) as unknown as Promise<Extractor>;
+function renderCatalog(notes: readonly Note[]): string {
+  const header = `# Wiki index\n\n_${notes.length} notes, auto-generated_`;
+  if (notes.length === 0) return header;
+
+  const rows = notes.map((n) => ({
+    group: deriveGroup(n),
+    relativePath: n.relativePath,
+    line: `- \`${n.relativePath}\` — ${deriveTitle(n)} — ${deriveSummary(n)}`,
+  }));
+
+  const groups = Array.from(new Set(rows.map((r) => r.group))).sort((a, b) => {
+    if (a === "(untagged)") return 1;
+    if (b === "(untagged)") return -1;
+    return a.localeCompare(b);
+  });
+
+  const sections = groups.map((group) => {
+    const groupRows = rows
+      .filter((r) => r.group === group)
+      .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+      .map((r) => r.line)
+      .join("\n");
+    return `## ${group}\n${groupRows}`;
+  });
+
+  return `${header}\n\n${sections.join("\n\n")}`;
+}
+
+function deriveGroup(note: Note): string {
+  const tags = note.frontmatter?.tags;
+  if (typeof tags === "string" && tags.length > 0) return tags;
+  if (Array.isArray(tags) && typeof tags[0] === "string" && tags[0].length > 0) {
+    return tags[0];
   }
-  return extractorPromise;
+  const segments = note.relativePath.split("/");
+  if (segments.length > 1 && segments[0]!.length > 0) return segments[0]!;
+  return "(untagged)";
 }
 
-async function embedOne(text: string, extractor: Extractor): Promise<Float32Array> {
-  const out = await extractor(text, { pooling: "mean", normalize: true });
-  // Copy because the underlying buffer can be reused across calls in some
-  // transformers.js versions.
-  return new Float32Array(out.data);
+function deriveTitle(note: Note): string {
+  const fmTitle = note.frontmatter?.title;
+  if (typeof fmTitle === "string" && fmTitle.length > 0) return fmTitle;
+  const h1 = extractFirstH1(note.body);
+  if (h1) return h1;
+  const filename = note.relativePath.split("/").pop() ?? note.relativePath;
+  return filename.replace(/\.md$/i, "");
 }
 
-async function embedMany(
-  texts: string[],
-  extractor: Extractor
-): Promise<Float32Array[]> {
-  if (texts.length === 0) return [];
-  const out = await extractor(texts, { pooling: "mean", normalize: true });
-  const dim = out.dims[1] ?? out.data.length / texts.length;
-  const result: Float32Array[] = [];
-  for (let i = 0; i < texts.length; i++) {
-    // Copy out the slice — see embedOne note about buffer reuse.
-    result.push(new Float32Array(out.data.subarray(i * dim, (i + 1) * dim)));
+function deriveSummary(note: Note): string {
+  const fmDesc = note.frontmatter?.description;
+  if (typeof fmDesc === "string" && fmDesc.length > 0) {
+    return truncate(fmDesc, SUMMARY_MAX_CHARS);
   }
-  return result;
-}
-
-function cosine(a: Float32Array, b: Float32Array): number {
-  let s = 0;
-  for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!;
-  return s;
-}
-
-function buildExcerpt(body: string, query: string): string {
-  const tokens = query.toLowerCase().split(/\s+/).filter((t) => t.length >= 4);
-  const lowerBody = body.toLowerCase();
-  let bestIdx = -1;
-  let bestLen = 0;
-  for (const t of tokens) {
-    const idx = lowerBody.indexOf(t);
-    if (idx !== -1 && t.length > bestLen) {
-      bestIdx = idx;
-      bestLen = t.length;
-    }
+  for (const raw of note.body.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.length === 0) continue;
+    if (line.startsWith("#")) continue;
+    return truncate(line, SUMMARY_MAX_CHARS);
   }
-  if (bestIdx === -1) {
-    return body.slice(0, EXCERPT_CHARS).trim() + (body.length > EXCERPT_CHARS ? "…" : "");
-  }
-  const half = Math.floor(EXCERPT_CHARS / 2);
-  const start = Math.max(0, bestIdx - half);
-  const end = Math.min(body.length, start + EXCERPT_CHARS);
-  const prefix = start > 0 ? "…" : "";
-  const suffix = end < body.length ? "…" : "";
-  return prefix + body.slice(start, end).trim() + suffix;
+  return "";
 }
 
-export async function createWikiIndex(notes: Note[]): Promise<WikiIndex> {
-  const extractor = await getExtractor();
-  const texts = notes.map((n) => `${n.title}\n\n${n.body}`);
-  const vecs = await embedMany(texts, extractor);
-  const vectors = notes.map((note, i) => ({ note, vec: vecs[i]! }));
+function extractFirstH1(body: string): string | null {
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.length === 0) continue;
+    const m = line.match(/^#\s+(.+)$/);
+    if (m) return m[1]!.trim();
+    return null; // first non-blank line wasn't an H1; give up
+  }
+  return null;
+}
 
-  return {
-    async search(query, topK) {
-      if (vectors.length === 0) return [];
-      const qVec = await embedOne(query, extractor);
-      const scored = vectors
-        .map((v) => ({ note: v.note, sim: cosine(qVec, v.vec) }))
-        .filter((s) => s.sim >= MIN_SIMILARITY)
-        .sort((a, b) => b.sim - a.sim)
-        .slice(0, topK);
-      return scored.map((s) => ({
-        relativePath: s.note.relativePath,
-        title: s.note.title,
-        excerpt: buildExcerpt(s.note.body, query),
-        similarity: s.sim,
-      }));
-    },
-  };
+function truncate(s: string, max: number): string {
+  return s.length > max ? `${s.slice(0, max)}…` : s;
 }
