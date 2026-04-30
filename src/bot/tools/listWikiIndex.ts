@@ -14,6 +14,9 @@ export function listWikiIndexHandler(
 }
 
 export function buildListWikiIndexTool(getIndex: () => WikiIndex) {
+  // `as never` works around a variance issue in @github/copilot-sdk's
+  // defineTool generic — the handler return type doesn't unify with the
+  // tool-registry's expected union. Mirror this in any new tool we add.
   return defineTool("list_wiki_index", {
     description:
       "List the entire internal wiki catalog (one line per note: path, title, " +
