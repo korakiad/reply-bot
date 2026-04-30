@@ -427,9 +427,6 @@ import type { WikiIndex } from "../src/wiki/index.ts";
 
 function fakeIndex(catalog: string): WikiIndex {
   return {
-    notes: [],
-    catalog,
-    bodies: new Map(),
     listIndex: () => catalog,
     readNote: () => null,
   };
@@ -516,9 +513,6 @@ import type { WikiIndex } from "../src/wiki/index.ts";
 
 function fakeIndex(bodies: Record<string, string>): WikiIndex {
   return {
-    notes: [],
-    catalog: "",
-    bodies: new Map(Object.entries(bodies)),
     listIndex: () => "",
     readNote: (path) => bodies[path] ?? null,
   };
@@ -618,9 +612,6 @@ In `test/orchestrator.test.ts`, replace the existing `fakeIndex` helper (lines 1
 ```typescript
 function fakeIndex(): WikiIndex {
   return {
-    notes: [],
-    catalog: "",
-    bodies: new Map(),
     listIndex: () => "",
     readNote: () => null,
   };

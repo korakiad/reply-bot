@@ -8,10 +8,12 @@ import type { Note } from "./loader.ts";
 const SUMMARY_MAX_CHARS = 80;
 const HAND_CURATED_INDEX = "index.md";
 
+// Public surface is just the two methods callers actually use. The internal
+// catalog string and bodies Map are closure-private — exposing them as
+// "ReadonlyMap"/"readonly" fields would be a type-only fiction (the runtime
+// values would still be mutable references). Keeping them private makes the
+// snapshot-immutability promise (design §12.1) a runtime guarantee.
 export interface WikiIndex {
-  readonly notes: readonly Note[];
-  readonly catalog: string;
-  readonly bodies: ReadonlyMap<string, string>;
   listIndex(): string;
   readNote(path: string): string | null;
 }
@@ -21,11 +23,7 @@ export function createWikiIndex(notes: readonly Note[]): WikiIndex {
   for (const n of notes) bodies.set(n.relativePath, n.body);
   const override = notes.find((n) => n.relativePath === HAND_CURATED_INDEX);
   const catalog = override ? override.body : renderCatalog(notes);
-  const frozenNotes = Object.freeze([...notes]);
   return Object.freeze({
-    notes: frozenNotes,
-    catalog,
-    bodies,
     listIndex: () => catalog,
     readNote: (path: string) => bodies.get(path) ?? null,
   });
