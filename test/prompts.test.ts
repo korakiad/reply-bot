@@ -2,9 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { buildSystemPrompt, buildIssuePrompt, buildCommentPrompt } from "../src/bot/prompts.ts";
 
 describe("prompts", () => {
-  it("system prompt mentions search_wiki and the cite-or-decline rule", () => {
+  it("system prompt mentions both wiki tools and the cite-or-decline rule", () => {
     const sys = buildSystemPrompt({ botUsername: "wiki-bot" });
-    expect(sys).toContain("search_wiki");
+    expect(sys).toContain("list_wiki_index");
+    expect(sys).toContain("read_wiki_note");
+    expect(sys).not.toContain("search_wiki");
     expect(sys).toContain("cite");
     expect(sys.toLowerCase()).toContain("don't have enough");
   });
