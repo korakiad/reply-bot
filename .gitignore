@@ -9,3 +9,7 @@ dist/
 *.log
 # Cloned reference SDKs / docs — local-only.
 .refs/
+# Local test vault — not part of the codebase.
+test-vault/
+# Local-only worktrees for parallel development.
+.worktrees/
